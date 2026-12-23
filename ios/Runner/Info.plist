@@ -28,6 +28,18 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Геопозиция нужна, чтобы показывать вас на карте и отмечать посещённые места рядом с вами.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Фоновая геопозиция нужна, чтобы пройденные зоны открывались, даже когда приложение свёрнуто.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>Фоновая геопозиция нужна, чтобы пройденные зоны открывались, даже когда приложение свёрнуто.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Камера нужна, чтобы добавлять свои фото к местам.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Доступ к фото нужен, чтобы прикреплять снимки к местам.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

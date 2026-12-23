@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,8 +8,11 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../data/achievements_store.dart';
+import '../data/app_settings.dart';
 import '../data/explored_zones_grid.dart';
 import '../data/explored_zones_store.dart';
+import '../data/nearby_store.dart';
+import '../data/spot_details_store.dart';
 import '../data/spot_location_store.dart';
 import '../data/spots_refresh_store.dart';
 import '../data/spots_repository.dart';
@@ -17,25 +21,49 @@ import '../data/visited_spots_store.dart';
 import '../models/achievement.dart';
 import '../models/spot.dart';
 import '../models/spot_category.dart';
+import '../models/spot_details.dart';
 import '../services/location_service.dart';
 import '../services/map_tile_cache.dart';
+import '../services/notification_service.dart';
+import '../services/progress_export_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/category_filter_bar.dart';
 import '../widgets/explored_zones_layer.dart';
 import '../widgets/offline_map_sheet.dart';
+import '../widgets/onboarding_sheet.dart';
 import '../widgets/spot_cluster_layer.dart';
 import '../widgets/spot_details_sheet.dart';
 import 'achievements_screen.dart';
 import 'location_picker_screen.dart';
+import 'my_map_screen.dart';
 import 'nearby_screen.dart';
+import 'routes_screen.dart';
+import 'settings_screen.dart';
 import 'spots_list_screen.dart';
 
-enum _MapAction { nearby, achievements, refresh, toggleZones, offlineMap }
+enum _MapAction {
+  nearby,
+  achievements,
+  myMap,
+  routes,
+  randomSpot,
+  settings,
+  refresh,
+  toggleZones,
+  offlineMap,
+}
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key, this.tileCache});
+  const MapScreen({
+    super.key,
+    this.tileCache,
+    required this.settings,
+    required this.onSettingsChanged,
+  });
 
   final MapTileCache? tileCache;
+  final AppSettings settings;
+  final ValueChanged<AppSettings> onSettingsChanged;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -52,12 +80,17 @@ class _MapScreenState extends State<MapScreen> {
   final _exploredZonesStore = ExploredZonesStore();
   final _achievementsStore = AchievementsStore();
   final _locationStore = SpotLocationStore();
+  final _detailsStore = SpotDetailsStore();
+  final _nearbyStore = NearbyStore();
   final _stepTracker = StepTracker();
 
   List<Spot> _spots = const [];
   Set<String> _visitedIds = <String>{};
   Set<String> _exploredZones = <String>{};
   Map<String, LatLng> _locationOverrides = <String, LatLng>{};
+  Map<String, SpotDetails> _spotDetails = const {};
+  NearbyCandidate? _nearbyCandidate;
+  String? _lastNearbySpotId;
   Set<String> _announcedAchievements = <String>{};
   int _zonesVersion = 0;
   SpotCategory? _filter;
@@ -75,16 +108,112 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    NotificationService.pendingSpotId.addListener(_handlePendingNotification);
     unawaited(_bootstrap());
   }
 
   @override
+  void didUpdateWidget(covariant MapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings.backgroundLocationEnabled !=
+        widget.settings.backgroundLocationEnabled) {
+      unawaited(_restartPositionStream());
+    }
+    if (_notificationsChanged(oldWidget.settings, widget.settings)) {
+      unawaited(_scheduleNotifications());
+    }
+  }
+
+  @override
   void dispose() {
+    NotificationService.pendingSpotId.removeListener(
+      _handlePendingNotification,
+    );
     _positionSubscription?.cancel();
     unawaited(_stepTracker.save());
     _spotsRepository.dispose();
     _mapController.dispose();
     super.dispose();
+  }
+
+  bool _notificationsChanged(AppSettings a, AppSettings b) {
+    return a.notificationsEnabled != b.notificationsEnabled ||
+        a.notificationHour != b.notificationHour ||
+        a.notificationMinute != b.notificationMinute ||
+        a.notifyFacts != b.notifyFacts ||
+        a.notifyProgress != b.notifyProgress ||
+        a.notifyNearby != b.notifyNearby ||
+        a.notifyAchievements != b.notifyAchievements ||
+        a.notifyRoutes != b.notifyRoutes;
+  }
+
+  Future<void> _restartPositionStream() async {
+    await _positionSubscription?.cancel();
+    _positionSubscription = null;
+    if (!mounted || _position == null) return;
+    await _listenToPosition();
+  }
+
+  Future<void> _scheduleNotifications() async {
+    await NotificationService.instance.scheduleDaily(
+      settings: widget.settings,
+      spots: _spots,
+      details: _spotDetails,
+      visitedIds: _visitedIds,
+      exploredZones: _exploredZones.length,
+      nearby: _nearbyCandidate,
+    );
+  }
+
+  Future<void> _maybeShowOnboardingThenStartLocation() async {
+    if (!widget.settings.onboardingSeen && mounted) {
+      await _showOnboarding();
+    }
+    if (!mounted) return;
+    await _startLocation(showErrors: widget.settings.onboardingSeen);
+  }
+
+  Future<void> _showOnboarding() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      isDismissible: false,
+      builder: (_) => OnboardingSheet(
+        settings: widget.settings,
+        locationService: _locationService,
+        onSettingsChanged: widget.onSettingsChanged,
+        onClose: () => Navigator.of(context).pop(),
+      ),
+    );
+    if (!mounted) return;
+    if (!widget.settings.onboardingSeen) {
+      widget.onSettingsChanged(widget.settings.copyWith(onboardingSeen: true));
+    }
+    await _scheduleNotifications();
+  }
+
+  void _handlePendingNotification() {
+    final id = NotificationService.pendingSpotId.value;
+    if (id == null || _spots.isEmpty || !mounted) return;
+    NotificationService.pendingSpotId.value = null;
+
+    Spot? spot;
+    for (final item in _spots) {
+      if (item.id == id) {
+        spot = item;
+        break;
+      }
+    }
+    if (spot == null) return;
+
+    final target = spot;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _mapController.move(target.point, 16);
+      unawaited(_openSpot(target));
+    });
   }
 
   Future<void> _bootstrap() async {
@@ -102,6 +231,8 @@ class _MapScreenState extends State<MapScreen> {
       final visited = await _visitedStore.load();
       final exploredZones = await _exploredZonesStore.load();
       final announced = await _achievementsStore.load();
+      final details = await _detailsStore.load();
+      final nearby = await _nearbyStore.load();
       await _stepTracker.load();
 
       // Достижения, открытые до этого запуска, не показываем как новые.
@@ -117,6 +248,9 @@ class _MapScreenState extends State<MapScreen> {
 
       _exploredZones = exploredZones;
       _locationOverrides = locationOverrides;
+      _spotDetails = details;
+      _nearbyCandidate = nearby;
+      _lastNearbySpotId = nearby?.spotId;
       _announcedAchievements = announcedWithCurrent;
 
       setState(() {
@@ -126,7 +260,9 @@ class _MapScreenState extends State<MapScreen> {
       });
 
       unawaited(_refreshSpotsIfStale());
-      unawaited(_startLocation(showErrors: true));
+      unawaited(_scheduleNotifications());
+      unawaited(_maybeShowOnboardingThenStartLocation());
+      _handlePendingNotification();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -223,6 +359,32 @@ class _MapScreenState extends State<MapScreen> {
                     label: 'Достижения',
                   ),
                 ),
+              const PopupMenuItem(
+                value: _MapAction.myMap,
+                child: _MenuRow(
+                  icon: Icons.explore_outlined,
+                  label: 'Моя карта',
+                ),
+              ),
+              const PopupMenuItem(
+                value: _MapAction.routes,
+                child: _MenuRow(icon: Icons.route_outlined, label: 'Маршруты'),
+              ),
+              const PopupMenuItem(
+                value: _MapAction.randomSpot,
+                child: _MenuRow(
+                  icon: Icons.casino_outlined,
+                  label: 'Случайное место',
+                ),
+              ),
+              const PopupMenuItem(
+                value: _MapAction.settings,
+                child: _MenuRow(
+                  icon: Icons.settings_outlined,
+                  label: 'Настройки',
+                ),
+              ),
+              const PopupMenuDivider(),
               PopupMenuItem(
                 value: _MapAction.refresh,
                 enabled: !_refreshing,
@@ -422,6 +584,14 @@ class _MapScreenState extends State<MapScreen> {
         unawaited(_openNearby());
       case _MapAction.achievements:
         unawaited(_openAchievements());
+      case _MapAction.myMap:
+        unawaited(_openMyMap());
+      case _MapAction.routes:
+        unawaited(_openRoutes());
+      case _MapAction.randomSpot:
+        unawaited(_openRandomSpot());
+      case _MapAction.settings:
+        unawaited(_openSettings());
       case _MapAction.refresh:
         unawaited(_refreshSpots(silent: false));
       case _MapAction.toggleZones:
@@ -461,6 +631,7 @@ class _MapScreenState extends State<MapScreen> {
               distanceMeters: distance,
               visited: visited,
               hasCustomLocation: _locationOverrides.containsKey(spot.id),
+              details: _spotDetails[spot.id],
               onToggleVisited: () async {
                 await _toggleVisited(spot);
                 if (context.mounted) {
@@ -537,6 +708,12 @@ class _MapScreenState extends State<MapScreen> {
     });
 
     await _visitedStore.save(_visitedIds);
+    if (nowVisited && _nearbyCandidate?.spotId == spot.id) {
+      _nearbyCandidate = null;
+      _lastNearbySpotId = null;
+      unawaited(_nearbyStore.clear());
+    }
+    await _scheduleNotifications();
     final newAchievements = await _takeNewAchievements();
 
     if (!mounted) return;
@@ -568,6 +745,7 @@ class _MapScreenState extends State<MapScreen> {
         _loadError = null;
       });
       unawaited(_spotsRefreshStore.markRefreshed());
+      unawaited(_scheduleNotifications());
       if (!silent) {
         _showMessage('Загружено ${spots.length} мест из OpenStreetMap');
       }
@@ -601,7 +779,7 @@ class _MapScreenState extends State<MapScreen> {
 
       setState(() => _locating = false);
       _applyPosition(position);
-      _listenToPosition();
+      await _listenToPosition();
     } on LocationException catch (error) {
       if (!mounted) return;
       setState(() => _locating = false);
@@ -621,17 +799,28 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  void _listenToPosition() {
-    _positionSubscription ??= _locationService.positionStream().listen(
-      (position) {
-        if (!mounted) return;
-        _applyPosition(position);
-      },
-      onError: (_) {
-        if (!mounted) return;
-        _showMessage('Не удалось обновить геопозицию');
-      },
-    );
+  Future<void> _listenToPosition() async {
+    if (_positionSubscription != null) return;
+
+    var background = false;
+    if (!kIsWeb && widget.settings.backgroundLocationEnabled) {
+      final permissions = await _locationService.checkPermissions();
+      background = permissions.alwaysGranted;
+    }
+    if (!mounted || _positionSubscription != null) return;
+
+    _positionSubscription = _locationService
+        .positionStream(background: background)
+        .listen(
+          (position) {
+            if (!mounted) return;
+            _applyPosition(position);
+          },
+          onError: (_) {
+            if (!mounted) return;
+            _showMessage('Не удалось обновить геопозицию');
+          },
+        );
   }
 
   void _applyPosition(Position position) {
@@ -639,6 +828,7 @@ class _MapScreenState extends State<MapScreen> {
     final previousZonesVersion = _zonesVersion;
 
     _clearZoneAt(position);
+    _detectNearbySpot(position);
     _stepTracker.addPosition(position.latitude, position.longitude);
 
     if (!mounted) return;
@@ -676,6 +866,36 @@ class _MapScreenState extends State<MapScreen> {
     _zonesVersion++;
     unawaited(_exploredZonesStore.save(_exploredZones));
     unawaited(_announceNewAchievements());
+  }
+
+  void _detectNearbySpot(Position position) {
+    if (_spots.isEmpty || !widget.settings.notifyNearby) return;
+
+    Spot? nearest;
+    var nearestDistance = 150.0;
+    for (final spot in _spots) {
+      if (_visitedIds.contains(spot.id)) continue;
+      final distance = Geolocator.distanceBetween(
+        position.latitude,
+        position.longitude,
+        spot.lat,
+        spot.lon,
+      );
+      if (distance <= nearestDistance) {
+        nearestDistance = distance;
+        nearest = spot;
+      }
+    }
+
+    if (nearest == null || nearest.id == _lastNearbySpotId) return;
+    final candidate = NearbyCandidate(
+      spotId: nearest.id,
+      detectedAt: DateTime.now(),
+    );
+    _lastNearbySpotId = nearest.id;
+    _nearbyCandidate = candidate;
+    unawaited(_nearbyStore.save(candidate));
+    unawaited(_scheduleNotifications());
   }
 
   Future<List<Achievement>> _takeNewAchievements() async {
@@ -760,6 +980,144 @@ class _MapScreenState extends State<MapScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openMyMap() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MyMapScreen(
+          spots: _spots,
+          visitedIds: Set<String>.of(_visitedIds),
+          exploredZones: _exploredZones.length,
+          totalZones: ExploredZonesGrid.allZones().length,
+          stepsToday: _stepTracker.steps,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRoutes() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => RoutesScreen(
+          spots: _spots,
+          visitedIds: Set<String>.of(_visitedIds),
+          tileCache: widget.tileCache,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRandomSpot() async {
+    if (_spots.isEmpty) {
+      _showMessage('На карте пока нет мест.');
+      return;
+    }
+    final unvisited = _visibleSpots
+        .where((spot) => !_visitedIds.contains(spot.id))
+        .toList(growable: false);
+    final pool = unvisited.isNotEmpty ? unvisited : _visibleSpots;
+    if (pool.isEmpty) {
+      _showMessage('В этой категории пока нет мест.');
+      return;
+    }
+    final spot = pool[Random().nextInt(pool.length)];
+    if (unvisited.isEmpty) {
+      _showMessage(
+        'Все места в этой подборке уже посещены — показываю случайное.',
+      );
+    }
+    _mapController.move(spot.point, 16);
+    await _openSpot(spot);
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          settings: widget.settings,
+          onSettingsChanged: widget.onSettingsChanged,
+          locationService: _locationService,
+          tileCache: widget.tileCache,
+          onExport: _exportProgress,
+          onImport: _importProgress,
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _exportProgress() async {
+    try {
+      final backup = ProgressExportService.buildBackup(
+        visitedIds: _visitedIds,
+        exploredZones: _exploredZones,
+        locationOverrides: _locationOverrides,
+        announcedAchievements: _announcedAchievements,
+        settings: widget.settings,
+      );
+      await ProgressExportService.shareBackup(backup);
+      return 'Резервная копия подготовлена.';
+    } catch (error) {
+      return 'Не удалось экспортировать: $error';
+    }
+  }
+
+  Future<String?> _importProgress() async {
+    try {
+      final data = await ProgressExportService.pickBackup();
+      if (data == null) return null;
+
+      final version = data['version'];
+      if (version is! num ||
+          version.toInt() != ProgressExportService.backupVersion) {
+        return 'Неподдерживаемая версия файла.';
+      }
+
+      final importedVisited = ProgressExportService.readStringSet(
+        data,
+        'visitedIds',
+      );
+      final importedZones = ProgressExportService.readStringSet(
+        data,
+        'exploredZones',
+      );
+      final importedOverrides = ProgressExportService.readLocationOverrides(
+        data,
+      );
+      final importedAnnounced = ProgressExportService.readStringSet(
+        data,
+        'announcedAchievements',
+      );
+      final importedSettings = ProgressExportService.readSettings(
+        widget.settings,
+        data,
+      );
+
+      await _visitedStore.save({..._visitedIds, ...importedVisited});
+      await _exploredZonesStore.save({..._exploredZones, ...importedZones});
+      _locationOverrides = {..._locationOverrides, ...importedOverrides};
+      await _locationStore.save(_locationOverrides);
+      _announcedAchievements.addAll(importedAnnounced);
+      await _achievementsStore.save(_announcedAchievements);
+
+      if (importedSettings != null) {
+        widget.onSettingsChanged(importedSettings);
+      }
+
+      if (!mounted) return 'Импорт завершён.';
+      setState(() {
+        _visitedIds = {..._visitedIds, ...importedVisited};
+        _exploredZones = {..._exploredZones, ...importedZones};
+        _zonesVersion++;
+        _spots = _applyLocationOverrides(_spots, _locationOverrides);
+      });
+
+      await _scheduleNotifications();
+      return 'Импортировано: ${importedVisited.length} мест, '
+          '${importedZones.length} зон.';
+    } catch (error) {
+      return 'Не удалось импортировать: $error';
+    }
   }
 
   Future<void> _openOfflineMap() async {
