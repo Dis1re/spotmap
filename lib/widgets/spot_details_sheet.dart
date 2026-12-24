@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -377,34 +378,63 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                PageView.builder(
-                  controller: _controller,
-                  itemCount: images.length,
-                  onPageChanged: (value) => setState(() => _index = value),
-                  itemBuilder: (context, index) {
-                    final image = images[index];
-                    return GestureDetector(
-                      onTap: () => _openFullscreen(context, image),
-                      child: CachedNetworkImage(
-                        imageUrl: image.url,
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) => Container(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                ScrollConfiguration(
+                  behavior: const _GalleryScrollBehavior(),
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: images.length,
+                    onPageChanged: (value) => setState(() => _index = value),
+                    itemBuilder: (context, index) {
+                      final image = images[index];
+                      return GestureDetector(
+                        onTap: () => _openFullscreen(context, index),
+                        child: CachedNetworkImage(
+                          imageUrl: image.url,
+                          fit: BoxFit.cover,
+                          placeholder: (_, _) => Container(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            child: const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                          errorWidget: (_, _, _) => Container(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                        errorWidget: (_, _, _) => Container(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
+                if (images.length > 1)
+                  Positioned(
+                    left: 8,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: _GalleryArrow(
+                        icon: Icons.chevron_left,
+                        tooltip: 'Предыдущее фото',
+                        onTap: () => _goTo(_index - 1),
+                      ),
+                    ),
+                  ),
+                if (images.length > 1)
+                  Positioned(
+                    right: 8,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: _GalleryArrow(
+                        icon: Icons.chevron_right,
+                        tooltip: 'Следующее фото',
+                        onTap: () => _goTo(_index + 1),
+                      ),
+                    ),
+                  ),
                 if (images.length > 1)
                   Positioned(
                     top: 10,
@@ -437,21 +467,30 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         for (var i = 0; i < images.length; i++)
-                          Container(
-                            width: i == _index ? 16 : 6,
-                            height: 6,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: i == _index
-                                  ? Colors.white
-                                  : Colors.white60,
-                              borderRadius: BorderRadius.circular(3),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x55000000),
-                                  blurRadius: 2,
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _goTo(i),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 8,
+                              ),
+                              child: Container(
+                                width: i == _index ? 16 : 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: i == _index
+                                      ? Colors.white
+                                      : Colors.white60,
+                                  borderRadius: BorderRadius.circular(3),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x55000000),
+                                      blurRadius: 2,
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                       ],
@@ -483,58 +522,218 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
     );
   }
 
-  void _openFullscreen(BuildContext context, SpotImage image) {
+  void _goTo(int target) {
+    if (widget.images.length < 2) return;
+    final next = (target + widget.images.length) % widget.images.length;
+    _controller.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _openFullscreen(BuildContext context, int index) {
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.black,
-        insetPadding: const EdgeInsets.all(12),
-        child: SizedBox(
-          width: double.infinity,
-          height: MediaQuery.sizeOf(dialogContext).height * 0.78,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: InteractiveViewer(
-                  child: CachedNetworkImage(
-                    imageUrl: image.url,
-                    fit: BoxFit.contain,
-                    placeholder: (_, _) =>
-                        const Center(child: CircularProgressIndicator()),
-                    errorWidget: (_, _, _) => const Center(
-                      child: Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white54,
+      builder: (_) => _FullscreenGallery(
+        images: widget.images,
+        initialIndex: index,
+      ),
+    );
+  }
+}
+
+class _GalleryScrollBehavior extends MaterialScrollBehavior {
+  const _GalleryScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.unknown,
+  };
+}
+
+class _GalleryArrow extends StatelessWidget {
+  const _GalleryArrow({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 34,
+      height: 34,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        padding: EdgeInsets.zero,
+        iconSize: 22,
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black54,
+          foregroundColor: Colors.white,
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: Icon(icon),
+      ),
+    );
+  }
+}
+
+class _FullscreenGallery extends StatefulWidget {
+  const _FullscreenGallery({required this.images, required this.initialIndex});
+
+  final List<SpotImage> images;
+  final int initialIndex;
+
+  @override
+  State<_FullscreenGallery> createState() => _FullscreenGalleryState();
+}
+
+class _FullscreenGalleryState extends State<_FullscreenGallery> {
+  late final PageController _controller = PageController(
+    initialPage: widget.initialIndex,
+  );
+  late int _index = widget.initialIndex;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int target) {
+    if (widget.images.length < 2) return;
+    final next = (target + widget.images.length) % widget.images.length;
+    _controller.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final images = widget.images;
+    final image = images[_index.clamp(0, images.length - 1)];
+    return Dialog(
+      backgroundColor: Colors.black,
+      insetPadding: const EdgeInsets.all(12),
+      child: SizedBox(
+        width: double.infinity,
+        height: MediaQuery.sizeOf(context).height * 0.82,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ScrollConfiguration(
+                behavior: const _GalleryScrollBehavior(),
+                child: PageView.builder(
+                  controller: _controller,
+                  itemCount: images.length,
+                  onPageChanged: (value) => setState(() => _index = value),
+                  itemBuilder: (context, index) {
+                    return InteractiveViewer(
+                      maxScale: 4,
+                      child: CachedNetworkImage(
+                        imageUrl: images[index].url,
+                        fit: BoxFit.contain,
+                        placeholder: (_, _) =>
+                            const Center(child: CircularProgressIndicator()),
+                        errorWidget: (_, _, _) => const Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.white54,
+                          ),
+                        ),
                       ),
-                    ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            if (images.length > 1) ...[
+              Positioned(
+                left: 8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: _GalleryArrow(
+                    icon: Icons.chevron_left,
+                    tooltip: 'Предыдущее фото',
+                    onTap: () => _goTo(_index - 1),
                   ),
                 ),
               ),
               Positioned(
-                top: 4,
-                right: 4,
-                child: IconButton(
-                  tooltip: 'Закрыть',
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                    foregroundColor: Colors.white,
+                right: 8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: _GalleryArrow(
+                    icon: Icons.chevron_right,
+                    tooltip: 'Следующее фото',
+                    onTap: () => _goTo(_index + 1),
                   ),
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  icon: const Icon(Icons.close),
                 ),
               ),
-              if (image.credit != null)
-                Positioned(
-                  left: 12,
-                  right: 56,
-                  bottom: 10,
+            ],
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                tooltip: 'Закрыть',
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black54,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+            if (images.length > 1)
+              Positioned(
+                top: 14,
+                left: 16,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
                   child: Text(
-                    'Фото: ${image.credit}',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    '${_index + 1} / ${images.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            if (image.credit != null)
+              Positioned(
+                left: 12,
+                right: 56,
+                bottom: 10,
+                child: Text(
+                  'Фото: ${image.credit}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+          ],
         ),
       ),
     );
