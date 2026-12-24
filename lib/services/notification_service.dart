@@ -155,7 +155,7 @@ class NotificationService {
     );
     await _plugin.show(
       id: 2000,
-      title: 'Спотмап',
+      title: 'Spotmap',
       body: 'Уведомления работают. Здесь будут факты о местах и напоминания.',
       notificationDetails: const NotificationDetails(
         android: android,

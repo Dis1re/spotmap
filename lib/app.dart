@@ -61,7 +61,7 @@ class _SpotMapAppState extends State<SpotMapApp> {
     );
 
     return MaterialApp(
-      title: 'Спотмап · Ижевск',
+      title: 'Spotmap — Ижевск',
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       darkTheme: darkTheme,

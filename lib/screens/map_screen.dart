@@ -316,7 +316,7 @@ class _MapScreenState extends State<MapScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                compact ? 'Спотмап' : 'Спотмап · Ижевск',
+                compact ? 'Spotmap' : 'Spotmap — Ижевск',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -326,11 +326,11 @@ class _MapScreenState extends State<MapScreen> {
               ),
               Text(
                 activeRoute != null
-                    ? 'Маршрут · ${_routeVisitedCount(routeStops)} из '
+                    ? 'Маршрут: ${_routeVisitedCount(routeStops)} из '
                           '${routeStops.length} мест'
                     : _spots.isEmpty
                     ? 'Загружаем места…'
-                    : 'Открыто ${_visitedIds.length} из ${_spots.length} · '
+                    : 'Открыто ${_visitedIds.length} из ${_spots.length}, '
                           '${stepsLabel(_stepTracker.steps)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -732,9 +732,9 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${stops.length} остановок · '
-                    '${route.distanceKm.toStringAsFixed(1)} км · '
-                    '${route.durationLabel} · отмечено '
+                    '${stops.length} остановок, '
+                    '${route.distanceKm.toStringAsFixed(1)} км, '
+                    '${route.durationLabel}, отмечено '
                     '${_routeVisitedCount(stops)}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -778,7 +778,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                     subtitle: Text(
                       visited
-                          ? '${spot.category.label} · посещено'
+                          ? '${spot.category.label}, посещено'
                           : spot.category.label,
                     ),
                     trailing: Icon(
@@ -982,7 +982,7 @@ class _MapScreenState extends State<MapScreen> {
     _showMessage(
       newAchievements.isEmpty
           ? message
-          : '$message · Достижение: ${_achievementNames(newAchievements)}',
+          : '$message. Достижение: ${_achievementNames(newAchievements)}',
     );
   }
 
@@ -1498,8 +1498,8 @@ class _RoutePanel extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '${route.distanceKm.toStringAsFixed(1)} км · '
-                        '${route.durationLabel} · отмечено $visited из $total',
+                        '${route.distanceKm.toStringAsFixed(1)} км, '
+                        '${route.durationLabel}, отмечено $visited из $total',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(

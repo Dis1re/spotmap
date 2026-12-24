@@ -28,7 +28,7 @@ class SpotImage {
 
   String? get credit {
     final parts = <String>[?author, ?license];
-    return parts.isEmpty ? null : parts.join(' · ');
+    return parts.isEmpty ? null : parts.join(', ');
   }
 }
 

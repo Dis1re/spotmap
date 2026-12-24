@@ -145,7 +145,7 @@ class LocationService {
           accuracy: LocationAccuracy.high,
           distanceFilter: 5,
           foregroundNotificationConfig: const ForegroundNotificationConfig(
-            notificationTitle: 'Спотмап',
+            notificationTitle: 'Spotmap',
             notificationText: 'Следим за прогулкой и открываем зоны',
             notificationChannelName: 'Пройденные зоны',
             enableWakeLock: true,

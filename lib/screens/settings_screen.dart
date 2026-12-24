@@ -648,7 +648,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 children: [
                   ListTile(
                     leading: const Icon(Icons.apps),
-                    title: const Text('Спотмап'),
+                    title: const Text('Spotmap'),
                     subtitle: Text(
                       _version.isEmpty
                           ? 'Карта культурных мест Ижевска'
@@ -705,7 +705,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('Зачем фоновая геолокация'),
         content: const Text(
-          'Спотмап открывает пройденные зоны по GPS. Если разрешить геолокацию '
+          'Spotmap открывает пройденные зоны по GPS. Если разрешить геолокацию '
           '«Всегда», зоны будут открываться, даже когда приложение свёрнуто '
           'или экран выключен.\n\n'
           'На Android для этого система показывает постоянное уведомление. '
@@ -727,7 +727,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Спотмап'),
+        title: const Text('Spotmap'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

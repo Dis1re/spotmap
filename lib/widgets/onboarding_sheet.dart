@@ -173,7 +173,7 @@ class _OnboardingSheetState extends State<OnboardingSheet>
             ),
             const SizedBox(height: 8),
             Text(
-              'Спотмап открывает пройденные зоны, когда вы гуляете по городу. '
+              'Spotmap открывает пройденные зоны, когда вы гуляете по городу. '
               'Чтобы это работало и с свёрнутым приложением, нужна геолокация '
               '«Всегда».',
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -232,7 +232,7 @@ class _OnboardingSheetState extends State<OnboardingSheet>
             Text(
               'Позже всё это можно изменить в настройках. Если отказаться, '
               'приложение продолжит работать, но зоны будут открываться '
-              'только при открытом Спотмапе.',
+              'только при открытом Spotmap.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

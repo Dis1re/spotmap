@@ -273,7 +273,7 @@ class _SpotTile extends StatelessWidget {
         ),
       ),
       title: Text(spot.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitleParts.join(' · ')),
+      subtitle: Text(subtitleParts.join(', ')),
       trailing: const Icon(Icons.chevron_right),
     );
   }

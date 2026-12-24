@@ -64,7 +64,7 @@ class ProgressExportService {
       name: 'spotmap_backup_$stamp.json',
     );
     await SharePlus.instance.share(
-      ShareParams(files: [file], subject: 'Резервная копия Спотмапа'),
+      ShareParams(files: [file], subject: 'Резервная копия Spotmap'),
     );
   }
 

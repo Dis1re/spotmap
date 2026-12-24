@@ -1,6 +1,6 @@
 {
-    "name": "Спотмап · Ижевск",
-    "short_name": "Спотмап",
+    "name": "Spotmap — Ижевск",
+    "short_name": "Spotmap",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#00695C",

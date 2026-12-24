@@ -75,7 +75,7 @@ class AchievementsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Посещено мест: $visited из ${spots.length} · '
+                      'Посещено мест: $visited из ${spots.length}, '
                       'пройдено зон: $exploredZones',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onPrimaryContainer,

@@ -1,4 +1,4 @@
-# Спотмап · Ижевск
+# Spotmap — Ижевск
 
 [![CI](https://github.com/Dis1re/spotmap/actions/workflows/ci.yml/badge.svg)](https://github.com/Dis1re/spotmap/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Dis1re/spotmap)](https://github.com/Dis1re/spotmap/releases)
@@ -100,7 +100,7 @@ GPS-дрожание меньше 1,8 м игнорируется. Счётчи�
 «Настроить», которая ведёт в системные настройки.
 
 Чтобы фоновая геолокация работала на Android, приложение запускает foreground
-service с постоянным уведомлением «Спотмап» — это требование Android.
+service с постоянным уведомлением «Spotmap» — это требование Android.
 Переключатель «Фоновая геолокация» находится в настройках. Без него зоны
 открываются только при открытом приложении.
 

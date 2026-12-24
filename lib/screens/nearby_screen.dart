@@ -185,7 +185,7 @@ class _NearbyTile extends StatelessWidget {
         ),
       ),
       title: Text(spot.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(parts.join(' · ')),
+      subtitle: Text(parts.join(', ')),
       trailing: const Icon(Icons.chevron_right),
     );
   }
