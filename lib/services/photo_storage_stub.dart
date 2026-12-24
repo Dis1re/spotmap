@@ -1,12 +1,12 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
-/// Web-заглушка: локальные фото доступны только на телефоне.
+/// Заглушка для платформ без локального хранилища фото.
 class PhotoStorage {
   const PhotoStorage._();
 
   static const bool isSupported = false;
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static Future<String?> save(String spotId, XFile file) async => null;
 

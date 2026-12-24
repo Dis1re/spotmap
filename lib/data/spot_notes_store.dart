@@ -1,10 +1,14 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Личные заметки пользователя к местам (хранятся локально).
 class SpotNotesStore {
   static const _key = 'spot_notes_v1';
+
+  /// Уведомляет открытые карточки об изменении заметок.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static Future<Map<String, String>> loadAll() async {
     try {
@@ -64,5 +68,6 @@ class SpotNotesStore {
     } else {
       await prefs.setString(_key, jsonEncode(notes));
     }
+    revision.value++;
   }
 }

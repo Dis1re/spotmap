@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +10,7 @@ class PhotoStorage {
   const PhotoStorage._();
 
   static const bool isSupported = true;
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static const int maxBytes = 1600 * 1024;
   static const String _prefix = 'spot_photo_v1_';
 
@@ -26,6 +27,7 @@ class PhotoStorage {
       final key =
           '${_prefixFor(spotId)}${DateTime.now().microsecondsSinceEpoch}';
       final ok = await prefs.setString(key, base64Encode(bytes));
+      if (ok) revision.value++;
       return ok ? key : null;
     } catch (_) {
       return null;
@@ -60,6 +62,7 @@ class PhotoStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(path);
+      revision.value++;
     } catch (_) {
       // Ничего не делаем: запись могла уже исчезнуть.
     }

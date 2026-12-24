@@ -6,6 +6,69 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/photo_storage.dart';
 
+/// Добавляет пользовательское фото к месту: камера/галерея → локальное
+/// хранилище. Открытые секции фото обновляются через [PhotoStorage.revision].
+Future<void> addSpotPhoto(BuildContext context, String spotId) async {
+  final source = await showModalBottomSheet<ImageSource>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!kIsWeb)
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Сделать фото'),
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+            ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text(kIsWeb ? 'Выбрать фото' : 'Выбрать из галереи'),
+            onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (source == null || !context.mounted) return;
+
+  try {
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: kIsWeb ? 900 : 1600,
+      maxHeight: kIsWeb ? 1600 : null,
+      imageQuality: kIsWeb ? 68 : 82,
+    );
+    if (picked == null) return;
+    final saved = await PhotoStorage.save(spotId, picked);
+    if (!context.mounted) return;
+    if (saved == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              kIsWeb
+                  ? 'Не удалось сохранить фото: возможно, файл слишком большой или закончилось место в браузере.'
+                  : 'Не удалось сохранить фото.',
+            ),
+          ),
+        );
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Фото добавлено.')));
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Не удалось добавить фото: $error')));
+  }
+}
+
 /// Свои фото места: камера/галерея, локальное хранение, просмотр и удаление.
 class SpotPhotoSection extends StatefulWidget {
   const SpotPhotoSection({super.key, required this.spotId});
@@ -17,7 +80,6 @@ class SpotPhotoSection extends StatefulWidget {
 }
 
 class _SpotPhotoSectionState extends State<SpotPhotoSection> {
-  final _picker = ImagePicker();
   List<String> _paths = const [];
   bool _loading = true;
   bool _adding = false;
@@ -25,6 +87,18 @@ class _SpotPhotoSectionState extends State<SpotPhotoSection> {
   @override
   void initState() {
     super.initState();
+    PhotoStorage.revision.addListener(_onRevisionChanged);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    PhotoStorage.revision.removeListener(_onRevisionChanged);
+    super.dispose();
+  }
+
+  void _onRevisionChanged() {
+    if (!mounted) return;
     _load();
   }
 
@@ -39,66 +113,9 @@ class _SpotPhotoSectionState extends State<SpotPhotoSection> {
 
   Future<void> _addPhoto() async {
     if (_adding) return;
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!kIsWeb)
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('Сделать фото'),
-                onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
-              ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: Text(
-                kIsWeb ? 'Выбрать фото' : 'Выбрать из галереи',
-              ),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-    if (source == null || !mounted) return;
-
     setState(() => _adding = true);
     try {
-      final picked = await _picker.pickImage(
-        source: source,
-        maxWidth: kIsWeb ? 900 : 1600,
-        maxHeight: kIsWeb ? 1600 : null,
-        imageQuality: kIsWeb ? 68 : 82,
-      );
-      if (picked == null) return;
-      final saved = await PhotoStorage.save(widget.spotId, picked);
-      if (!mounted) return;
-      if (saved == null) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                kIsWeb
-                    ? 'Не удалось сохранить фото: возможно, файл слишком большой или закончилось место в браузере.'
-                    : 'Не удалось сохранить фото.',
-              ),
-            ),
-          );
-        return;
-      }
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text('Не удалось добавить фото: $error')),
-        );
+      await addSpotPhoto(context, widget.spotId);
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -200,7 +217,7 @@ class _SpotPhotoSectionState extends State<SpotPhotoSection> {
           )
         else if (_paths.isEmpty)
           Text(
-            'Добавь селфи или фото места — они останутся на телефоне.',
+            'Добавь селфи или фото места — они сохранятся локально и будут видны только тебе на этом устройстве.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

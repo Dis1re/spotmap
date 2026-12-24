@@ -92,13 +92,10 @@ class SpotDetailsSheet extends StatelessWidget {
                     ),
                   ),
                 IconButton(
-                  tooltip: 'Исправить положение',
+                  tooltip: 'Действия',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    onCorrectLocation();
-                  },
-                  icon: const Icon(Icons.edit_location_alt_outlined),
+                  onPressed: () => _showActions(context),
+                  icon: const Icon(Icons.more_vert),
                 ),
               ],
             ),
@@ -125,6 +122,10 @@ class SpotDetailsSheet extends StatelessWidget {
               const SizedBox(height: 4),
               Text(details!.history!, style: theme.textTheme.bodyMedium),
             ],
+            const SizedBox(height: 18),
+            SpotNoteSection(spotId: spot.id),
+            const SizedBox(height: 18),
+            SpotPhotoSection(spotId: spot.id),
             const SizedBox(height: 16),
             Wrap(
               spacing: 8,
@@ -191,10 +192,6 @@ class SpotDetailsSheet extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 18),
-            SpotNoteSection(spotId: spot.id),
-            const SizedBox(height: 18),
-            SpotPhotoSection(spotId: spot.id),
-            const SizedBox(height: 18),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -211,6 +208,61 @@ class SpotDetailsSheet extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _showActions(BuildContext context) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Что сделать?',
+                  style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_location_alt_outlined),
+              title: const Text('Исправить положение'),
+              subtitle: const Text('Указать точное место на карте'),
+              onTap: () => Navigator.of(sheetContext).pop('location'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: const Text('Моя заметка'),
+              subtitle: const Text('Добавить или изменить личный текст'),
+              onTap: () => Navigator.of(sheetContext).pop('note'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_a_photo_outlined),
+              title: const Text('Мои фото'),
+              subtitle: const Text('Сделать фото или выбрать из галереи'),
+              onTap: () => Navigator.of(sheetContext).pop('photo'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !context.mounted) return;
+    switch (action) {
+      case 'location':
+        Navigator.of(context).pop();
+        onCorrectLocation();
+      case 'note':
+        await editSpotNote(context, spot.id);
+      case 'photo':
+        await addSpotPhoto(context, spot.id);
+    }
   }
 
   String _distanceLabel() {

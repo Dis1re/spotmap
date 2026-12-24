@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -9,6 +9,7 @@ class PhotoStorage {
   const PhotoStorage._();
 
   static const bool isSupported = true;
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static Future<Directory> _dirFor(String spotId) async {
     final docs = await getApplicationDocumentsDirectory();
@@ -29,6 +30,7 @@ class PhotoStorage {
           '${DateTime.now().millisecondsSinceEpoch}_${bytes.length}$ext';
       final target = File('${dir.path}/$name');
       await target.writeAsBytes(bytes, flush: true);
+      revision.value++;
       return target.path;
     } catch (_) {
       return null;
@@ -64,6 +66,7 @@ class PhotoStorage {
     try {
       final file = File(path);
       if (await file.exists()) await file.delete();
+      revision.value++;
     } catch (_) {
       // Ничего не делаем: файл мог уже исчезнуть.
     }
