@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/spot.dart';
 import '../models/spot_details.dart';
+import 'spot_note_section.dart';
 import 'spot_photo_section.dart';
 
 class SpotDetailsSheet extends StatelessWidget {
@@ -189,6 +190,8 @@ class SpotDetailsSheet extends StatelessWidget {
                 label: const Text('Читать в Wikipedia'),
               ),
             ],
+            const SizedBox(height: 18),
+            SpotNoteSection(spotId: spot.id),
             const SizedBox(height: 18),
             SpotPhotoSection(spotId: spot.id),
             const SizedBox(height: 18),

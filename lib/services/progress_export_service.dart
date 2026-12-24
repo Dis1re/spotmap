@@ -18,6 +18,7 @@ class ProgressExportService {
     required Map<String, LatLng> locationOverrides,
     required Set<String> announcedAchievements,
     required AppSettings settings,
+    Map<String, String> notes = const {},
   }) {
     return {
       'version': backupVersion,
@@ -32,6 +33,10 @@ class ProgressExportService {
           },
       },
       'announcedAchievements': announcedAchievements.toList()..sort(),
+      'notes': {
+        for (final entry in notes.entries)
+          if (entry.value.trim().isNotEmpty) entry.key: entry.value.trim(),
+      },
       'settings': {
         'themeMode': settings.themeMode.name,
         'notificationsEnabled': settings.notificationsEnabled,
@@ -92,6 +97,17 @@ class ProgressExportService {
       final lon = double.tryParse(value['lon']?.toString() ?? '');
       if (lat == null || lon == null) continue;
       result[entry.key.toString()] = LatLng(lat, lon);
+    }
+    return result;
+  }
+
+  static Map<String, String> readNotes(Map<String, dynamic> data) {
+    final raw = data['notes'];
+    if (raw is! Map) return <String, String>{};
+    final result = <String, String>{};
+    for (final entry in raw.entries) {
+      final text = entry.value?.toString().trim() ?? '';
+      if (text.isNotEmpty) result[entry.key.toString()] = text;
     }
     return result;
   }

@@ -3,21 +3,22 @@ import 'package:flutter/material.dart';
 import '../data/routes_repository.dart';
 import '../models/spot.dart';
 import '../models/walking_route.dart';
-import '../services/map_tile_cache.dart';
-import 'route_details_screen.dart';
 
 /// Список заранее подготовленных прогулок по Ижевску.
+///
+/// Нажатие на маршрут возвращает его на главный экран карты, где включается
+/// режим маршрута.
 class RoutesScreen extends StatefulWidget {
   const RoutesScreen({
     super.key,
     required this.spots,
     required this.visitedIds,
-    this.tileCache,
+    this.activeRouteId,
   });
 
   final List<Spot> spots;
   final Set<String> visitedIds;
-  final MapTileCache? tileCache;
+  final String? activeRouteId;
 
   @override
   State<RoutesScreen> createState() => _RoutesScreenState();
@@ -78,8 +79,9 @@ class _RoutesScreenState extends State<RoutesScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Маршруты работают офлайн. Вверху — те, где осталось '
-                  'больше всего неотмеченных мест.',
+                  'Нажми на маршрут — он откроется на карте, включится режим '
+                  'маршрута: останутся только линия прогулки и её места. '
+                  'Остановки открываются с полной карточкой.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -93,16 +95,8 @@ class _RoutesScreenState extends State<RoutesScreen> {
                       total: _stopsFor(route).length,
                       visited: _visitedCount(route),
                       recommended: _isRecommended(route),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => RouteDetailsScreen(
-                            route: route,
-                            spotsById: _spotsById,
-                            visitedIds: widget.visitedIds,
-                            tileCache: widget.tileCache,
-                          ),
-                        ),
-                      ),
+                      active: widget.activeRouteId == route.id,
+                      onTap: () => Navigator.of(context).pop(route),
                     ),
                   ),
               ],
@@ -143,6 +137,7 @@ class _RouteCard extends StatelessWidget {
     required this.total,
     required this.visited,
     required this.recommended,
+    required this.active,
     required this.onTap,
   });
 
@@ -150,6 +145,7 @@ class _RouteCard extends StatelessWidget {
   final int total;
   final int visited;
   final bool recommended;
+  final bool active;
   final VoidCallback onTap;
 
   @override
@@ -177,30 +173,24 @@ class _RouteCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (recommended)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'Рекомендуем',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                  if (active)
+                    _Badge(
+                      label: 'На карте',
+                      background: theme.colorScheme.primary,
+                      foreground: theme.colorScheme.onPrimary,
+                    )
+                  else if (recommended)
+                    _Badge(
+                      label: 'Рекомендуем',
+                      background: theme.colorScheme.primaryContainer,
+                      foreground: theme.colorScheme.onPrimaryContainer,
                     ),
                 ],
               ),
               const SizedBox(height: 4),
               Text(
                 route.description,
-                maxLines: 2,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -230,8 +220,63 @@ class _RouteCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(value: progress, minHeight: 6),
               ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Icon(
+                    Icons.map_outlined,
+                    size: 16,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    active ? 'Показать снова' : 'Показать на карте',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                ],
+              ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({
+    required this.label,
+    required this.background,
+    required this.foreground,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: foreground,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

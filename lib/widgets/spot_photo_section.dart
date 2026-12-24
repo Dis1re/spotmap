@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -45,14 +46,17 @@ class _SpotPhotoSectionState extends State<SpotPhotoSection> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Сделать фото'),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
-            ),
+            if (!kIsWeb)
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Сделать фото'),
+                onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+              ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Выбрать из галереи'),
+              title: Text(
+                kIsWeb ? 'Выбрать фото' : 'Выбрать из галереи',
+              ),
               onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
             ),
             const SizedBox(height: 8),
@@ -66,8 +70,9 @@ class _SpotPhotoSectionState extends State<SpotPhotoSection> {
     try {
       final picked = await _picker.pickImage(
         source: source,
-        maxWidth: 1600,
-        imageQuality: 82,
+        maxWidth: kIsWeb ? 900 : 1600,
+        maxHeight: kIsWeb ? 1600 : null,
+        imageQuality: kIsWeb ? 68 : 82,
       );
       if (picked == null) return;
       final saved = await PhotoStorage.save(widget.spotId, picked);
@@ -76,7 +81,13 @@ class _SpotPhotoSectionState extends State<SpotPhotoSection> {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
-            const SnackBar(content: Text('Не удалось сохранить фото.')),
+            SnackBar(
+              content: Text(
+                kIsWeb
+                    ? 'Не удалось сохранить фото: возможно, файл слишком большой или закончилось место в браузере.'
+                    : 'Не удалось сохранить фото.',
+              ),
+            ),
           );
         return;
       }

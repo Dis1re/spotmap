@@ -16,6 +16,7 @@ void main() {
         notificationHour: 8,
         notifyFacts: false,
       ),
+      notes: {'node/1': 'Красивый вид на пруд'},
     );
 
     expect(data['version'], ProgressExportService.backupVersion);
@@ -26,6 +27,9 @@ void main() {
 
     final overrides = ProgressExportService.readLocationOverrides(data);
     expect(overrides['node/1']!.latitude, closeTo(56.85, 1e-9));
+    expect(ProgressExportService.readNotes(data), {
+      'node/1': 'Красивый вид на пруд',
+    });
 
     final settings = ProgressExportService.readSettings(
       const AppSettings(),

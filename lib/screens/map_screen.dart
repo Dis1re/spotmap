@@ -14,6 +14,7 @@ import '../data/explored_zones_store.dart';
 import '../data/nearby_store.dart';
 import '../data/spot_details_store.dart';
 import '../data/spot_location_store.dart';
+import '../data/spot_notes_store.dart';
 import '../data/spots_refresh_store.dart';
 import '../data/spots_repository.dart';
 import '../data/step_tracker.dart';
@@ -22,6 +23,7 @@ import '../models/achievement.dart';
 import '../models/spot.dart';
 import '../models/spot_category.dart';
 import '../models/spot_details.dart';
+import '../models/walking_route.dart';
 import '../services/location_service.dart';
 import '../services/map_tile_cache.dart';
 import '../services/notification_service.dart';
@@ -95,6 +97,7 @@ class _MapScreenState extends State<MapScreen> {
   int _zonesVersion = 0;
   SpotCategory? _filter;
   String? _selectedSpotId;
+  WalkingRoute? _activeRoute;
 
   Position? _position;
   StreamSubscription<Position>? _positionSubscription;
@@ -272,10 +275,22 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  List<Spot> get _routeStops {
+    final route = _activeRoute;
+    if (route == null) return const [];
+    final byId = {for (final spot in _spots) spot.id: spot};
+    return [for (final id in route.spotIds) ?byId[id]];
+  }
+
   List<Spot> get _visibleSpots {
+    if (_activeRoute != null) return _routeStops;
     final filter = _filter;
     if (filter == null) return _spots;
     return _spots.where((spot) => spot.category == filter).toList();
+  }
+
+  int _routeVisitedCount(List<Spot> stops) {
+    return stops.where((spot) => _visitedIds.contains(spot.id)).length;
   }
 
   List<SpotCategory> get _availableCategories {
@@ -289,12 +304,14 @@ class _MapScreenState extends State<MapScreen> {
     final theme = Theme.of(context);
     final visibleSpots = _visibleSpots;
     final compact = MediaQuery.sizeOf(context).width < 600;
+    final activeRoute = _activeRoute;
+    final routeStops = activeRoute == null ? const <Spot>[] : _routeStops;
 
     return Scaffold(
       appBar: AppBar(
         titleSpacing: compact ? 8 : 16,
         title: SizedBox(
-          width: compact ? 210 : null,
+          width: compact ? 170 : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -308,14 +325,20 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
               Text(
-                _spots.isEmpty
+                activeRoute != null
+                    ? 'Маршрут · ${_routeVisitedCount(routeStops)} из '
+                          '${routeStops.length} мест'
+                    : _spots.isEmpty
                     ? 'Загружаем места…'
                     : 'Открыто ${_visitedIds.length} из ${_spots.length} · '
                           '${stepsLabel(_stepTracker.steps)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: activeRoute != null
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: activeRoute != null ? FontWeight.w600 : null,
                 ),
               ),
             ],
@@ -327,6 +350,18 @@ class _MapScreenState extends State<MapScreen> {
             onPressed: _openSpotsList,
             icon: const Icon(Icons.list_alt),
           ),
+          if (compact)
+            IconButton(
+              tooltip: 'Моя карта',
+              onPressed: _openMyMap,
+              icon: const Icon(Icons.explore_outlined),
+            )
+          else
+            TextButton.icon(
+              onPressed: _openMyMap,
+              icon: const Icon(Icons.explore_outlined, size: 18),
+              label: const Text('Моя карта'),
+            ),
           if (!compact)
             IconButton(
               tooltip: 'Что рядом',
@@ -421,19 +456,21 @@ class _MapScreenState extends State<MapScreen> {
             ],
           ),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(48),
-          child: Material(
-            color: theme.colorScheme.surface,
-            child: CategoryFilterBar(
-              selected: _filter,
-              categories: _availableCategories,
-              onSelected: (category) {
-                setState(() => _filter = category);
-              },
-            ),
-          ),
-        ),
+        bottom: activeRoute == null
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Material(
+                  color: theme.colorScheme.surface,
+                  child: CategoryFilterBar(
+                    selected: _filter,
+                    categories: _availableCategories,
+                    onSelected: (category) {
+                      setState(() => _filter = category);
+                    },
+                  ),
+                ),
+              )
+            : null,
       ),
       body: Stack(
         children: [
@@ -460,10 +497,22 @@ class _MapScreenState extends State<MapScreen> {
                 maxZoom: 19,
                 tileProvider: widget.tileCache?.tileProvider,
               ),
-              if (_showZones)
+              if (_showZones && activeRoute == null)
                 ExploredZonesLayer(
                   exploredZones: _exploredZones,
                   version: _zonesVersion,
+                ),
+              if (activeRoute != null && activeRoute.polyline.length > 1)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: activeRoute.polyline,
+                      strokeWidth: 5,
+                      color: theme.colorScheme.primary,
+                      borderStrokeWidth: 2,
+                      borderColor: Colors.white,
+                    ),
+                  ],
                 ),
               if (_position != null)
                 CircleLayer(
@@ -478,15 +527,28 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ],
                 ),
-              SpotClusterLayer(
-                spots: visibleSpots,
-                visitedIds: _visitedIds,
-                selectedSpotId: _selectedSpotId,
-                onSpotTap: (spot) => unawaited(_openSpot(spot)),
-                onClusterTap: (center, zoom) {
-                  _mapController.move(center, zoom);
-                },
-              ),
+              if (activeRoute != null)
+                MarkerLayer(
+                  markers: [
+                    for (var index = 0; index < routeStops.length; index++)
+                      _routeStopMarker(
+                        context,
+                        routeStops[index],
+                        index,
+                        _visitedIds.contains(routeStops[index].id),
+                      ),
+                  ],
+                )
+              else
+                SpotClusterLayer(
+                  spots: visibleSpots,
+                  visitedIds: _visitedIds,
+                  selectedSpotId: _selectedSpotId,
+                  onSpotTap: (spot) => unawaited(_openSpot(spot)),
+                  onClusterTap: (center, zoom) {
+                    _mapController.move(center, zoom);
+                  },
+                ),
               if (_position != null)
                 MarkerLayer(
                   markers: [
@@ -558,24 +620,221 @@ class _MapScreenState extends State<MapScreen> {
               right: 0,
               child: LinearProgressIndicator(minHeight: 2),
             ),
+          if (activeRoute != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: SafeArea(
+                top: false,
+                child: _RoutePanel(
+                  route: activeRoute,
+                  visited: _routeVisitedCount(routeStops),
+                  total: routeStops.length,
+                  onStops: () => _showRouteStops(activeRoute),
+                  onWhereAmI: _goToMe,
+                  onDisable: _clearRoute,
+                ),
+              ),
+            ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _locating ? null : _goToMe,
-        tooltip: 'Где я',
-        child: _locating
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(
-                _position == null
-                    ? Icons.location_searching
-                    : Icons.my_location,
-              ),
+      floatingActionButton: activeRoute != null
+          ? null
+          : FloatingActionButton(
+              onPressed: _locating ? null : _goToMe,
+              tooltip: 'Где я',
+              child: _locating
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      _position == null
+                          ? Icons.location_searching
+                          : Icons.my_location,
+                    ),
+            ),
+    );
+  }
+
+  Marker _routeStopMarker(
+    BuildContext context,
+    Spot spot,
+    int index,
+    bool visited,
+  ) {
+    final theme = Theme.of(context);
+    final color = visited ? const Color(0xFF2E7D32) : spot.category.color;
+    return Marker(
+      point: spot.point,
+      width: 38,
+      height: 38,
+      child: GestureDetector(
+        onTap: () => unawaited(_openRouteStop(spot)),
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: _selectedSpotId == spot.id
+                  ? theme.colorScheme.primary
+                  : Colors.white,
+              width: _selectedSpotId == spot.id ? 3 : 2,
+            ),
+            boxShadow: const [
+              BoxShadow(color: Color(0x44000000), blurRadius: 5),
+            ],
+          ),
+          child: Text(
+            '${index + 1}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  Future<void> _openRouteStop(Spot spot) async {
+    _mapController.move(spot.point, 17);
+    await _openSpot(spot);
+  }
+
+  Future<void> _showRouteStops(WalkingRoute route) async {
+    final stops = _routeStops;
+    final theme = Theme.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.68,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    route.title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${stops.length} остановок · '
+                    '${route.distanceKm.toStringAsFixed(1)} км · '
+                    '${route.durationLabel} · отмечено '
+                    '${_routeVisitedCount(stops)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.only(top: 4, bottom: 12),
+                itemCount: stops.length,
+                itemBuilder: (context, index) {
+                  final spot = stops[index];
+                  final visited = _visitedIds.contains(spot.id);
+                  return ListTile(
+                    dense: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(_openRouteStop(spot));
+                    },
+                    leading: CircleAvatar(
+                      radius: 15,
+                      backgroundColor: visited
+                          ? const Color(0xFF2E7D32)
+                          : spot.category.color,
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      spot.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      visited
+                          ? '${spot.category.label} · посещено'
+                          : spot.category.label,
+                    ),
+                    trailing: Icon(
+                      visited ? Icons.check_circle : Icons.chevron_right,
+                      color: visited
+                          ? const Color(0xFF2E7D32)
+                          : theme.colorScheme.onSurfaceVariant,
+                      size: 20,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _activateRoute(WalkingRoute route) {
+    setState(() {
+      _activeRoute = route;
+      _selectedSpotId = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _fitRoute(route);
+    });
+  }
+
+  void _fitRoute(WalkingRoute route) {
+    final stops = _routeStops;
+    final points = route.polyline.isNotEmpty
+        ? route.polyline
+        : stops.map((spot) => spot.point).toList();
+    if (points.isEmpty) return;
+    if (points.length == 1) {
+      _mapController.move(points.first, 16);
+      return;
+    }
+    final bounds = LatLngBounds.fromPoints(points);
+    _mapController.fitCamera(
+      CameraFit.bounds(
+        bounds: bounds,
+        padding: const EdgeInsets.fromLTRB(36, 36, 36, 190),
+      ),
+    );
+  }
+
+  void _clearRoute() {
+    if (_activeRoute == null) return;
+    setState(() {
+      _activeRoute = null;
+      _selectedSpotId = null;
+    });
+    _showMessage('Режим маршрута отключён');
   }
 
   void _onMenuAction(_MapAction action) {
@@ -997,15 +1256,17 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _openRoutes() async {
-    await Navigator.of(context).push<void>(
+    final selected = await Navigator.of(context).push<WalkingRoute>(
       MaterialPageRoute(
         builder: (_) => RoutesScreen(
           spots: _spots,
           visitedIds: Set<String>.of(_visitedIds),
-          tileCache: widget.tileCache,
+          activeRouteId: _activeRoute?.id,
         ),
       ),
     );
+    if (selected == null || !mounted) return;
+    _activateRoute(selected);
   }
 
   Future<void> _openRandomSpot() async {
@@ -1048,12 +1309,14 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<String?> _exportProgress() async {
     try {
+      final notes = await SpotNotesStore.loadAll();
       final backup = ProgressExportService.buildBackup(
         visitedIds: _visitedIds,
         exploredZones: _exploredZones,
         locationOverrides: _locationOverrides,
         announcedAchievements: _announcedAchievements,
         settings: widget.settings,
+        notes: notes,
       );
       await ProgressExportService.shareBackup(backup);
       return 'Резервная копия подготовлена.';
@@ -1092,7 +1355,9 @@ class _MapScreenState extends State<MapScreen> {
         widget.settings,
         data,
       );
+      final importedNotes = ProgressExportService.readNotes(data);
 
+      await SpotNotesStore.merge(importedNotes);
       await _visitedStore.save({..._visitedIds, ...importedVisited});
       await _exploredZonesStore.save({..._exploredZones, ...importedZones});
       _locationOverrides = {..._locationOverrides, ...importedOverrides};
@@ -1114,7 +1379,7 @@ class _MapScreenState extends State<MapScreen> {
 
       await _scheduleNotifications();
       return 'Импортировано: ${importedVisited.length} мест, '
-          '${importedZones.length} зон.';
+          '${importedZones.length} зон, ${importedNotes.length} заметок.';
     } catch (error) {
       return 'Не удалось импортировать: $error';
     }
@@ -1182,6 +1447,95 @@ class _MenuRow extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [Icon(icon), const SizedBox(width: 12), Text(label)],
+    );
+  }
+}
+
+class _RoutePanel extends StatelessWidget {
+  const _RoutePanel({
+    required this.route,
+    required this.visited,
+    required this.total,
+    required this.onStops,
+    required this.onWhereAmI,
+    required this.onDisable,
+  });
+
+  final WalkingRoute route;
+  final int visited;
+  final int total;
+  final VoidCallback onStops;
+  final VoidCallback onWhereAmI;
+  final VoidCallback onDisable;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 6,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.route, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        route.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '${route.distanceKm.toStringAsFixed(1)} км · '
+                        '${route.durationLabel} · отмечено $visited из $total',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: onDisable,
+                  child: const Text('Отключить'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onStops,
+                    icon: const Icon(Icons.format_list_numbered, size: 18),
+                    label: Text('Остановки ($total)'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: onWhereAmI,
+                  icon: const Icon(Icons.my_location, size: 18),
+                  label: const Text('Где я'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
